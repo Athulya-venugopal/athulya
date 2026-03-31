@@ -1,0 +1,5 @@
+{
+  "name": "AgroScan — Crop Disease Detector",
+  "description": "An AI-powered tool to detect crop diseases from images and provide treatment advice.",
+  "requestFramePermissions": []
+}

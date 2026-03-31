@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "adhulyavenugopal@gmail.com" && request.auth.token.email_verified == true));
+    }
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+    function isValidUrl(url) {
+      return url is string && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['uid', 'email', 'displayName', 'photoURL', 'preferredLanguage', 'role']) &&
+             data.uid is string && data.uid.size() > 0 &&
+             (!('email' in data) || isValidEmail(data.email)) &&
+             (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'hi', 'ml', 'ta', 'te']);
+    }
+
+    function isValidDetection(data) {
+      return hasRequiredFields(['uid', 'imageUrl', 'disease', 'timestamp', 'remedies']) &&
+             data.uid == request.auth.uid &&
+             data.disease is string && data.disease.size() < 200 &&
+             data.remedies is string && data.remedies.size() < 2000 &&
+             data.imageUrl is string && data.imageUrl.size() < 2000;
+    }
+
+    function isValidFeedback(data) {
+      return hasRequiredFields(['name', 'email', 'message', 'timestamp']) &&
+             data.name is string && data.name.size() < 100 &&
+             isValidEmail(data.email) &&
+             data.message is string && data.message.size() < 2000;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    // User Profiles
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && 
+                      (!('role' in request.resource.data) || request.resource.data.role == 'user');
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && 
+                      (request.resource.data.role == resource.data.role || isAdmin());
+    }
+
+    // Detections
+    match /detections/{detectionId} {
+      allow read: if isDocOwner() || isAdmin();
+      allow create: if isAuthenticated() && isValidDetection(request.resource.data);
+      allow update: if isDocOwner() && isValidDetection(request.resource.data) && 
+                      request.resource.data.uid == resource.data.uid;
+      allow delete: if isDocOwner() || isAdmin();
+    }
+
+    // Feedback
+    match /feedback/{feedbackId} {
+      allow create: if isValidFeedback(request.resource.data);
+      allow read: if isAdmin();
+    }
+  }
+}
